@@ -43,6 +43,9 @@ body.no3d #no3d { display: block; }
 .hud-info { flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
 .hud-row { display: flex; justify-content: space-between; gap: 12px; color: var(--ink2); }
 #hud-isl { font-weight: 700; color: var(--ink); }
+#hud-wx { position: absolute; left: 14px; top: 88px; border: 0; background: rgba(255, 250, 240, .95); border-radius: 999px; padding: 5px 12px; box-shadow: 0 4px 12px rgba(60, 45, 20, .16); font-size: 13px; color: var(--ink); white-space: nowrap; }   /* 現實天氣（js/weather.js） */
+#hud-wx:hover { background: #fff; }
+.wx-city { font: inherit; padding: 7px 10px; border-radius: 10px; border: 1px solid #ddd3bf; background: #fff; color: var(--ink); }
 .hud-bar { height: 7px; background: #ece3d0; border-radius: 99px; overflow: hidden; }
 .hud-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--blue), #7cc4f0); border-radius: 99px; transition: width .4s; }
 #hud-tools { position: absolute; right: 14px; top: 14px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 300px); }
@@ -55,7 +58,7 @@ body.no3d #no3d { display: block; }
 #gb-text b { color: var(--blue2); }
 #gb-go { border: 0; background: var(--blue); color: #fff; border-radius: 999px; padding: 7px 16px; font-weight: 700; white-space: nowrap; }
 #gb-go:hover { background: var(--blue2); }
-body.in-course #guidebar, body.in-course #hud-tools { opacity: .35; pointer-events: none; }
+body.in-course #guidebar, body.in-course #hud-tools, body.in-course #hud-wx { opacity: .35; pointer-events: none; }
 /* 觸控搖桿：只有偵測到觸控螢幕（body.touch）才顯示 */
 #joy { display: none; position: absolute; left: 18px; bottom: 84px; width: 124px; height: 124px; border-radius: 50%; background: rgba(255, 250, 240, .38); border: 2px solid rgba(255, 255, 255, .75); box-shadow: var(--shadow); touch-action: none; z-index: 5; user-select: none; -webkit-user-select: none; }
 #joy i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(255, 255, 255, .95); box-shadow: 0 3px 10px rgba(0, 0, 0, .25); pointer-events: none; }
@@ -581,6 +584,7 @@ body.night .spot-tag, body.night .isl-tag { background: rgba(255, 250, 240, .86)
   .ch-info { left: 8px; bottom: 8px; width: calc(100% - 16px); max-height: 55%; }
   #hud-me { min-width: 0; padding: 6px 10px 6px 6px; left: 8px; top: 8px; }
   #hud-me .face { width: 40px; height: 40px; }
+  #hud-wx { left: auto; right: 8px; top: 8px; font-size: 12px; padding: 4px 10px; }   /* 手機：工具列排到個人資料卡下面，天氣放右上角空著的地方 */
   .hud-info { font-size: 11.5px; width: 150px; }
   #hud-tools { left: 8px; right: 8px; top: 70px; max-width: none; justify-content: flex-start; flex-wrap: wrap; gap: 5px; }   /* 手機排成兩行，設定、回家才看得到（原本要橫向滑動，朋友找不到） */
   #hud-tools button { padding: 5px 9px; font-size: 12.5px; }
