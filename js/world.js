@@ -930,15 +930,95 @@
     return [n, Math.max(0, du) * 0.6];
   }
   function applyNight() {
-    const bg = SKY_DAY.clone().lerp(SKY_DUSK, dusk).lerp(SKY_NIGHT, night);
+    const g = gloom(), k = flashK();
+    const bg = SKY_DAY.clone().lerp(SKY_DUSK, dusk * (1 - g)).lerp(SKY_GREY, g).lerp(SKY_NIGHT, night);
+    if (k) bg.lerp(FLASH, k * 0.6);
     scene.background.copy(bg);
     scene.fog.color.copy(bg);
-    water.material.color.copy(SEA_DAY).lerp(SEA_NIGHT, night);
-    hemi.intensity = 0.6 - 0.28 * night;
-    sun.intensity = 0.78 - 0.55 * night;
-    sun.color.copy(SUN_DAY).lerp(new T.Color('#ffc58a'), dusk).lerp(SUN_NIGHT, night);
-    lampMat.emissiveIntensity = 0.05 + 2.3 * night;
+    const thick = Math.max(wx.rain, wx.snow);                 // 下雨、下雪時遠處也看不清楚
+    scene.fog.near = 80 - 62 * wx.fog - 40 * thick;
+    scene.fog.far = 230 - 150 * wx.fog - 95 * thick;
+    water.material.color.copy(SEA_DAY).lerp(SEA_GREY, g * 0.8).lerp(SEA_NIGHT, night);
+    hemi.intensity = (0.6 - 0.28 * night) * (1 - 0.18 * g) + 0.9 * k;   // 閃電：亮一下就好，不要太刺眼
+    sun.intensity = (0.78 - 0.55 * night) * (1 - 0.7 * g);
+    sun.color.copy(SUN_DAY).lerp(new T.Color('#ffc58a'), dusk * (1 - g)).lerp(SUN_NIGHT, night);
+    lampMat.emissiveIntensity = 0.05 + 2.3 * Math.max(night, g * 0.35);   // 陰雨天白天路燈也微微亮
+    if (cloudMat) cloudMat.color.set('#ffffff').lerp(CLOUD_GREY, g).lerp(CLOUD_NIGHT, night * 0.7);
+    const nc = Math.round(6 + (clouds.length - 6) * wx.cloud);           // 雲量決定天上有幾朵雲
+    clouds.forEach((c, i) => { c.visible = i < nc; });
     document.body.classList.toggle('night', night > 0.5);
+  }
+
+  /* ---------- 天氣（js/weather.js 查到現實天氣後呼叫 setWeather；每一項 0～1，慢慢變過去） ---------- */
+  const WX_KEYS = ['cloud', 'rain', 'snow', 'fog', 'storm', 'wind'];
+  const wx = { cloud: 0.25, rain: 0, snow: 0, fog: 0, storm: 0, wind: 0.2 }, wxGoal = Object.assign({}, wx);
+  const SKY_GREY = new T.Color('#9eaab4'), SEA_GREY = new T.Color('#5b7f8e'), CLOUD_GREY = new T.Color('#8a939b'), CLOUD_NIGHT = new T.Color('#3a4560'), FLASH = new T.Color('#f2f4ff');
+  const WX_BOX = 40, WX_TOP = 20;                              // 雨雪下在多大的範圍（寬、高）
+  let rainFx = null, snowFx = null, cloudMat = null, flash = 0, flashWait = 4;
+  /** 天色有多暗（0 晴朗～1 很陰）：雲量、雨、霧、雷雨加起來 */
+  function gloom() { return Math.min(1, Math.max(0, (wx.cloud - 0.35) / 0.65) * 0.6 + wx.rain * 0.35 + wx.fog * 0.6 + wx.storm * 0.25); }
+  /** 閃電亮度：一次閃兩下 */
+  function flashK() { return flash <= 0 ? 0 : flash > 0.2 ? 1 : flash > 0.12 ? 0.15 : flash > 0.05 ? 0.8 : 0.1; }
+  function makeWeatherFx() {
+    const few = G.util.touch();                                // 手機少一點雨滴，比較省電
+    const RN = few ? 900 : 2000, SN = few ? 600 : 1200;
+    const box = (n, k) => { const s = new Float32Array(n * k); for (let i = 0; i < n; i++) { s[i * k] = (Math.random() - 0.5) * WX_BOX; s[i * k + 1] = Math.random() * WX_TOP; s[i * k + 2] = (Math.random() - 0.5) * WX_BOX; if (k > 3) s[i * k + 3] = Math.random() * 6.3; } return s; };
+    const rg = new T.BufferGeometry();
+    rg.setAttribute('position', new T.BufferAttribute(new Float32Array(RN * 6), 3));
+    const rain = new T.LineSegments(rg, new T.LineBasicMaterial({ color: '#d2deea', transparent: true, opacity: 0.6 }));
+    rain.frustumCulled = false; rain.visible = false;
+    const sg = new T.BufferGeometry();
+    sg.setAttribute('position', new T.BufferAttribute(new Float32Array(SN * 3), 3));
+    const dot = document.createElement('canvas'); dot.width = dot.height = 32;   // 雪花：圓形、邊緣柔和的小白點（不然會是方塊）
+    const dg = dot.getContext('2d'), grad = dg.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.5, 'rgba(255,255,255,0.85)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    dg.fillStyle = grad; dg.fillRect(0, 0, 32, 32);
+    const snow = new T.Points(sg, new T.PointsMaterial({ color: '#ffffff', size: 0.22, map: new T.CanvasTexture(dot), transparent: true, opacity: 0.95, depthWrite: false }));
+    snow.frustumCulled = false; snow.visible = false;
+    scene.add(rain, snow);
+    rainFx = { obj: rain, seeds: box(RN, 3), n: RN };
+    snowFx = { obj: snow, seeds: box(SN, 4), n: SN };
+  }
+  function stepWeather(dt) {
+    let moving = false;
+    WX_KEYS.forEach((k) => { const d = wxGoal[k] - wx[k]; if (Math.abs(d) > 0.002) { wx[k] += d * Math.min(1, dt * 0.5); moving = true; } });
+    // 閃電：雷雨時每 5～15 秒閃一次
+    if (wx.storm > 0.5) { flashWait -= dt; if (flashWait <= 0) { flash = 0.3; flashWait = 5 + Math.random() * 10; } }
+    if (flash > 0) { flash = Math.max(0, flash - dt); moving = true; }
+    if (moving) applyNight();
+    // 雨和雪只下在鏡頭看得到的地方：主角和鏡頭之間、40×40、高 20 的範圍，跟著鏡頭走（範圍太大的話，畫面裡只看得到幾滴）
+    const cx = cam.tx + (camera.position.x - cam.tx) * 0.45, cz = cam.tz + (camera.position.z - cam.tz) * 0.45;
+    const rn = Math.round(rainFx.n * Math.min(1, wx.rain));
+    rainFx.obj.visible = rn > 0;
+    if (rn > 0) {
+      const s = rainFx.seeds, p = rainFx.obj.geometry.attributes.position.array, fall = (22 + 10 * wx.rain) * dt, lean = wx.wind * 0.5, len = 1.1;
+      for (let i = 0; i < rn; i++) {
+        let y = s[i * 3 + 1] - fall;
+        if (y < -0.4) { y += WX_TOP; s[i * 3] = (Math.random() - 0.5) * WX_BOX; s[i * 3 + 2] = (Math.random() - 0.5) * WX_BOX; }
+        s[i * 3 + 1] = y;
+        const x = cx + s[i * 3] + lean * y, z = cz + s[i * 3 + 2], j = i * 6;   // 有風時雨斜斜的
+        p[j] = x; p[j + 1] = y; p[j + 2] = z;
+        p[j + 3] = x + lean * len; p[j + 4] = y + len; p[j + 5] = z;
+      }
+      rainFx.obj.geometry.setDrawRange(0, rn * 2);
+      rainFx.obj.geometry.attributes.position.needsUpdate = true;
+    }
+    const sn = Math.round(snowFx.n * Math.min(1, wx.snow));
+    snowFx.obj.visible = sn > 0;
+    if (sn > 0) {
+      const s = snowFx.seeds, p = snowFx.obj.geometry.attributes.position.array, fall = 2.2 * dt;
+      for (let i = 0; i < sn; i++) {
+        let y = s[i * 4 + 1] - fall;
+        if (y < 0) { y += WX_TOP; s[i * 4] = (Math.random() - 0.5) * WX_BOX; s[i * 4 + 2] = (Math.random() - 0.5) * WX_BOX; }
+        s[i * 4 + 1] = y;
+        const ph = s[i * 4 + 3];
+        p[i * 3] = cx + s[i * 4] + Math.sin(clock * 0.8 + ph) * 0.7 + wx.wind * y * 0.3;
+        p[i * 3 + 1] = y;
+        p[i * 3 + 2] = cz + s[i * 4 + 2] + Math.cos(clock * 0.6 + ph) * 0.5;
+      }
+      snowFx.obj.geometry.setDrawRange(0, sn);
+      snowFx.obj.geometry.attributes.position.needsUpdate = true;
+    }
   }
 
   /* ---------- 特效 ---------- */
@@ -1045,6 +1125,7 @@
     timeCheck -= dt;
     if (timeCheck <= 0) { timeCheck = 20; [nightGoal] = timeGoal(); dusk = timeGoal()[1]; applyNight(); }
     if (Math.abs(night - nightGoal) > 0.002) { night += (nightGoal - night) * Math.min(1, dt * 2); applyNight(); }
+    stepWeather(dt);   // 天氣：雨、雪、閃電，以及天色慢慢變過去
     // 海浪（只動鏡頭附近的海面頂點）
     const pos = water.geometry.attributes.position;
     const wox = water.position.x, woz = water.position.z;
@@ -1054,7 +1135,7 @@
     }
     pos.needsUpdate = true;
     water.position.x = Math.round(cam.tx / 10) * 10; water.position.z = Math.round(cam.tz / 10) * 10;
-    clouds.forEach((c) => { c.position.x += c.userData.v * dt; if (c.position.x > 260) c.position.x = -260; });
+    clouds.forEach((c) => { c.position.x += c.userData.v * dt * (1 + wx.wind * 2); if (c.position.x > 260) c.position.x = -260; });   // 風大雲飄得快
     spinners.forEach((s) => { s.o.rotation.y += s.v * dt; });
     for (let i = anims.length - 1; i >= 0; i--) {
       const a = anims[i];
@@ -1121,8 +1202,8 @@
       waterBase = new Float32Array(wg.attributes.position.count * 2);
       for (let i = 0; i < wg.attributes.position.count; i++) { waterBase[i * 2] = wg.attributes.position.getX(i); waterBase[i * 2 + 1] = wg.attributes.position.getZ(i); }
       scene.add(water);
-      const cm = mat('#ffffff', { transparent: true, opacity: 0.92 });
-      for (let i = 0; i < 22; i++) {
+      const cm = (cloudMat = new T.MeshStandardMaterial({ color: '#ffffff', flatShading: true, roughness: 0.9, transparent: true, opacity: 0.92 }));   // 雲自己一份材質：陰天時變灰
+      for (let i = 0; i < 34; i++) {   // 晴天只顯示前 6 朵，雲量越多顯示越多
         const c = new T.Group();
         [[0, 0, 0, 1], [1.1, -0.1, 0.2, 0.7], [-1.1, -0.12, -0.1, 0.65], [0.4, 0.3, -0.3, 0.6]].forEach(([x, y, z, s]) => { const m = new T.Mesh(GEO.ball, cm); m.scale.set(s, s * 0.6, s * 0.8); m.position.set(x, y, z); c.add(m); });
         c.position.set(-250 + Math.random() * 500, 22 + Math.random() * 10, -200 + Math.random() * 400);
@@ -1130,6 +1211,7 @@
         c.userData.v = 1 + Math.random() * 1.5;
         clouds.push(c); scene.add(c);
       }
+      makeWeatherFx();
       islands.forEach((isl) => { islandMesh(isl); buildDock(isl); if (isl.kind === 'region') buildRegion(isl); else buildHome(isl); });
       islands.forEach((isl) => decorate(isl));
       glowRing = new T.Mesh(new T.TorusGeometry(1.3, 0.08, 6, 32).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ color: '#fff3a6', transparent: true, opacity: 0.7 }));
@@ -1212,6 +1294,10 @@
     guideBack() { if (P.island) { guideState.goal = { x: P.island.guideHome.x, z: P.island.guideHome.z }; guideState.lesson = null; } },
     celebrate,
     applyTime() { const tg = timeGoal(); nightGoal = tg[0]; dusk = tg[1]; applyNight(); },
+    /** 設定天氣（js/weather.js 呼叫）：cloud 雲量、rain 雨、snow 雪、fog 霧、storm 雷雨、wind 風，都是 0～1；now 為 true 時立刻變，不慢慢過渡 */
+    setWeather(w, now) { WX_KEYS.forEach((k) => { if (w && typeof w[k] === 'number') { wxGoal[k] = Math.max(0, Math.min(1, w[k])); if (now) wx[k] = wxGoal[k]; } }); if (now && scene) applyNight(); },
+    get weather() { return Object.assign({}, wx); },
+    _tick(dt, n) { for (let i = 0; i < (n || 1); i++) update(dt || 0.033); },   // 測試用：瀏覽器分頁在背景時畫面不會動，手動往前推幾格
     setLabels(b) { showLabels = b; },
     playerPos() { return { x: P.x, z: P.z, island: P.island }; },
     stop() { P.target = null; P.path = []; P.onArrive = null; keys.clear(); },

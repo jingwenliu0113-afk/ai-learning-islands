@@ -1,4 +1,4 @@
-/* AI 助教：用 Google 的 Gemini API（預設模型 Gemini 4 Hydrogen）。兩種連法：
+/* AI 助教：用 Google 的 Gemini API（預設模型 Gemini 4 Neon）。兩種連法：
    - 分享的額度（shared）：送到遊戲作者的中繼站（Google Apps Script，網址在 js/config.js），
      輸入作者私下給的通行碼就能用作者的 Gemini 額度。金鑰在中繼站裡，玩家看不到。
    - 自己的金鑰（own）：金鑰只存在這台電腦的這個瀏覽器，從瀏覽器直接送到 Google。
@@ -11,17 +11,22 @@
   const store = G.store;
   const CFG_KEY = 'ai-islands-gemini-v1';           // 金鑰設定的儲存位置（和遊戲存檔分開）
   const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
-  const DEFAULT_MODEL = 'gemini-4-hydrogen';
-  const MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+  const DEFAULT_MODEL = 'gemini-4-neon';
+  const MODELS = ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+  const OLD_DEFAULTS = ['gemini-4-hydrogen'];       // 以前的預設模型：設定裡還是它的，自動換成新的預設（只換一次）
 
   /* ---------- 金鑰設定 ---------- */
   function safeGet(s, k) { try { return s.getItem(k); } catch (e) { return null; } }
   const SHARED_URL = (window.AI_SHARED && window.AI_SHARED.url) || '';   // 中繼站網址（沒有就只能用自己的金鑰）
-  const BLANK = () => ({ mode: SHARED_URL ? 'shared' : 'own', key: '', pass: '', sharedOk: false, model: DEFAULT_MODEL, remember: true, cid: '' });
+  const BLANK = () => ({ mode: SHARED_URL ? 'shared' : 'own', key: '', pass: '', sharedOk: false, model: DEFAULT_MODEL, remember: true, cid: '', mv: 2 });
   function loadCfg() {
     const raw = safeGet(localStorage, CFG_KEY) || safeGet(sessionStorage, CFG_KEY);
     let c;
     try { c = Object.assign(BLANK(), raw ? JSON.parse(raw) : {}); } catch (e) { c = BLANK(); }
+    if (!raw || !/"mv"/.test(raw)) {                   // 舊版存的設定：沒特別換過模型的，改用新的預設模型
+      if (!c.model || OLD_DEFAULTS.includes(c.model)) c.model = DEFAULT_MODEL;
+      c.mv = 2;
+    }
     if (!SHARED_URL) c.mode = 'own';
     if (!c.cid) c.cid = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);   // 隨機的瀏覽器代號（中繼站用來算每人每天的次數）
     return c;
@@ -51,10 +56,52 @@
     '2. 專有名詞或任何英文字詞寫成「英文(繁體中文)」，例如 overfitting(過擬合)、label(標籤)。',
     '3. 不做數學推導。重點講「這是什麼、為什麼要這樣做、什麼時候用、有什麼缺點」；公式只在能幫助理解直覺時出現，並用白話說它在算什麼。',
     '4. 回答裡如果有程式碼，每一行都要說明它在做什麼。',
-    '5. 簡潔：先講結論再補充，多用條列，一般在 300 字以內；學生要求時再展開。',
-    '6. 以下面提供的課程重點為準。超出範圍、或你不確定的地方，要直接說不確定，不要編造。',
-    '7. 適合的時候，最後補一句「面試時可以這樣講」。',
+    '5. 簡潔：第一句就直接回答，不要加「結論：」這類標籤，也不要先說明自己有沒有拿到什麼資料；多用條列，一般在 300 字以內，學生要求時再展開。',
+    '6. 下面有【目前的課】時，以那堂課的重點為準；沒有的話（不限主題），用你自己的專業知識回答 AI 工程師面試會考的內容，能對應到【課程地圖】的就說是第幾堂。只有真的不確定的細節才說不確定，不要編造；不要因為沒有課程重點就不回答，也不要請學生提供課程資料。',
+    '7. 如果下面附了【學生目前的進度】（遊戲從存檔自動整理），學生問進度、該先複習什麼、要你出題時，直接根據它回答：先處理有雜草（到期複習）、錯題蟲、常答錯的課，再照課程順序往下；不要再問學生進度。',
+    '8. 出題考學生時，先只給題目，等學生回答後再評分和補充。',
+    '9. 適合的時候，最後補一句「面試時可以這樣講」。',
   ].join('\n');
+
+  /** 不限主題時給助教看的課程地圖：每座島有哪幾堂（依建議的上課順序） */
+  function courseMap() {
+    const lines = ['', '【課程地圖】（依建議的上課順序）'];
+    Object.values(G.regions).forEach((r) => {
+      const ls = r.lessons.filter((l) => l.concepts.length);
+      if (ls.length) lines.push(r.name + '：' + ls.map((l) => l.no + ' ' + l.title).join('、'));
+    });
+    return lines.join('\n');
+  }
+
+  /** 從存檔整理學生目前的進度（只有聊天面板會帶，讓助教能回答「接下來先複習什麼」） */
+  function progressContext() {
+    const st = store.state;
+    const t = store.totals();
+    const lines = ['', '【學生目前的進度】（' + G.util.fmtDate(Date.now()) + ' 從遊戲存檔整理）'];
+    lines.push('等級 Lv ' + store.level().lv + '、' + st.xp + ' XP；全部 ' + t.questions + ' 題，答過 ' + t.seen + ' 題、答對過 ' + t.solved + ' 題；' +
+      t.concepts + ' 個概念中，穩固 ' + t.built + ' 個、熟練 ' + t.mastered + ' 個。');
+    const pod = st.podcast && st.podcast.done ? Object.keys(st.podcast.done).length : 0;
+    if (pod) lines.push('Podcast 聽完 ' + pod + ' 集。');
+    const started = G.lessons.filter((l) => l.concepts.length && (store.courseDone(l) || store.courseStep(l) || store.lessonStarted(l)));
+    if (!started.length) {
+      lines.push('還沒開始任何一堂（新存檔），建議從第 ' + ((G.lessons.find((l) => l.concepts.length) || {}).no || 1) + ' 堂照順序開始。');
+      return lines.join('\n');
+    }
+    started.slice(0, 40).forEach((l) => {
+      const s = store.lessonStars(l), due = store.lessonDue(l), bugs = store.activeBugs(l).length;
+      const parts = ['第 ' + l.no + ' 堂 ' + l.title + '：' + (store.courseDone(l) ? '上完課' : store.courseStep(l) ? '課上到一半' : '沒上課、直接答過題'),
+        '熟練度 ' + Math.round(store.lessonProgress(l) * 100) + '%', '關卡過 ' + s.cleared + '/' + s.n];
+      if (due) parts.push('雜草（到期複習）' + due + ' 題');
+      if (bugs) parts.push('錯題蟲 ' + bugs + ' 隻');
+      lines.push('- ' + parts.join('，'));
+    });
+    const weak = store.weakQuestions(8);
+    if (weak.length) lines.push('最常答錯的概念：' + [...new Set(weak.map((q) => '第 ' + q.lesson.no + ' 堂「' + q.concept.name + '」'))].slice(0, 5).join('、'));
+    const next = G.lessons.find((l) => l.concepts.length && !store.courseDone(l) && !store.courseStep(l) && !store.lessonStarted(l));
+    if (next) lines.push('照課程順序，下一堂還沒開始的是第 ' + next.no + ' 堂 ' + next.title + '。');
+    if (t.due) lines.push('今天到期要複習的題目共 ' + t.due + ' 題。');
+    return lines.join('\n');
+  }
 
   function lessonContext(l) {
     if (!l) return '';
@@ -349,7 +396,7 @@
   function renderLog() {
     logEl.innerHTML = '';
     if (!history.length) bubble('sys', isReady()
-      ? '<p>有什麼不懂的都可以問我。我會根據這堂課的重點回答，用繁體中文、英文(中文)的寫法，不做數學推導。</p><p class="ai-small">回答由 Gemini 產生，可能有錯，重要的觀念請再查證。' +
+      ? '<p>有什麼不懂的都可以問我。' + (lesson ? '我會根據這堂課的重點回答' : '我看得到你目前的進度和全部課程，可以幫你排複習順序、出題考你') + '，用繁體中文、英文(中文)的寫法，不做數學推導。</p><p class="ai-small">回答由 Gemini 產生，可能有錯，重要的觀念請再查證。' +
         (cfg.mode === 'shared' && quotaLeft != null ? '今天還能問 ' + quotaLeft + ' 次。' : '') + '</p>'
       : '<p>要先連接 Gemini 才能用 AI 助教。按上面的 ⚙ ' + (SHARED_URL ? '輸入通行碼，或貼上你自己的 API 金鑰。' : '貼上你的 API 金鑰。') + '</p>');
     history.forEach((m) => bubble(m.role === 'user' ? 'me' : 'ai', m.role === 'user' ? '<p>' + G.util.esc(m.text).replace(/\n/g, '<br>') + '</p>' : md(m.text)));
@@ -369,7 +416,7 @@
     sendBtn.textContent = '停止';
     try {
       const reply = await ask({
-        system: SYSTEM + lessonContext(lesson),
+        system: SYSTEM + lessonContext(lesson) + (lesson ? '' : courseMap()) + progressContext(),   // 不限主題時多帶課程地圖；進度每次重新整理
         messages: history.slice(-12),          // 只帶最近 12 句，避免越聊越貴
         signal: busy.signal,
         onText: (t) => { out.innerHTML = md(t); logEl.scrollTop = logEl.scrollHeight; },

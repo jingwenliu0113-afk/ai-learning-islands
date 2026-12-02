@@ -107,7 +107,7 @@
   /* ---------- 存檔 ---------- */
   const blank = () => ({
     v: 2, q: {}, xp: 0, streak: { last: '', n: 0, best: 0 }, log: [], visited: {}, read: {},
-    settings: { labels: true, time: 'real', sound: true },
+    settings: { labels: true, time: 'real', sound: true, weather: 'real', city: 'taipei', place: null },   // weather／city／place：現實天氣（js/weather.js）
     tutorialDone: false, created: Date.now(),
     coins: 0, mats: {}, bugs: { active: {}, caught: {}, first: {}, seen: {} },
     stars: {}, course: {}, courseStep: {}, daily: { date: '', done: false, task: null },

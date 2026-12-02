@@ -601,6 +601,7 @@
   /* ---------- 設定 ---------- */
   function settings() {
     const st = store.state.settings;
+    const again = () => { if (!$('modal').hidden && document.querySelector('#modal [data-view="settings"]')) settings(); };   // 查完天氣再重畫，但設定視窗已經關掉或換成別的視窗就不畫
     let armed = false;
     const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
     file.addEventListener('change', () => {
@@ -612,10 +613,13 @@
       if (!armed) { armed = true; resetBtn.textContent = '再按一次確認（無法復原）'; return; }
       store.reset(); G.world.refreshAll(); G.world.setLook(store.state.avatar); refresh(); closeModal(); toast('進度已重設');
     } });
-    const radio = (key, opts) => el('div', { class: 'seg' }, opts.map(([v, t]) => el('button', { type: 'button', class: st[key] === v ? 'on' : '', text: t, onclick: () => { st[key] = v; store.save(); if (key === 'time') G.world.applyTime(); settings(); } })));
-    modal(el('div', { class: 'qz setup' }, [
+    const radio = (key, opts) => el('div', { class: 'seg' }, opts.map(([v, t]) => el('button', { type: 'button', class: st[key] === v ? 'on' : '', text: t, onclick: () => { st[key] = v; store.save(); if (key === 'time') G.world.applyTime(); if (key === 'weather' && G.weather) G.weather.refresh(false).then(again); settings(); } })));
+    modal(el('div', { class: 'qz setup', 'data-view': 'settings' }, [
       el('h2', { text: '設定' }),
       el('h4', { text: '時間' }), radio('time', [['real', '跟著真實時間'], ['day', '永遠白天'], ['night', '永遠夜晚']]),
+      G.weather ? el('h4', { text: '天氣' }) : null,
+      G.weather ? radio('weather', [['real', '跟著現實天氣'], ['clear', '永遠晴天']]) : null,
+      G.weather && st.weather === 'real' ? G.weather.settingsBlock(again) : null,
       el('h4', { text: '畫面' }),
       el('div', { class: 'seg' }, [
         el('button', { type: 'button', class: st.labels ? 'on' : '', text: st.labels ? '名牌：顯示' : '名牌：隱藏', onclick: () => { st.labels = !st.labels; store.save(); G.world.setLabels(st.labels); settings(); } }),
@@ -693,7 +697,7 @@
   function refresh() { refreshHud(); renderDrawer(); }
 
   G.ui = {
-    modal, closeModal, toast, isBlocking, closeAll, refresh, refreshHud, bind,
+    modal, closeModal, toast, isBlocking, closeAll, refresh, refreshHud, bind, openSettings: settings,
     openPlace, startRound, startWeeds, startSelfBoss: (r) => G.quiz.start({ title: '第 ' + r.lesson.no + ' 堂', questions: G.util.shuffle(r.questions.slice()), mode: 'round', round: r, lesson: r.lesson }), openMap, travelConfirm, openDaily, openBugs, openWardrobe, openBuild, openProfile,
     guideTalk, levelUp, checkLevel, tutorial, interviewSetup, goPlace,
   };
