@@ -954,7 +954,9 @@
   const wx = { cloud: 0.25, rain: 0, snow: 0, fog: 0, storm: 0, wind: 0.2 }, wxGoal = Object.assign({}, wx);
   const SKY_GREY = new T.Color('#9eaab4'), SEA_GREY = new T.Color('#5b7f8e'), CLOUD_GREY = new T.Color('#8a939b'), CLOUD_NIGHT = new T.Color('#3a4560'), FLASH = new T.Color('#f2f4ff');
   const WX_BOX = 40, WX_TOP = 20;                              // 雨雪下在多大的範圍（寬、高）
+  const SHADE_BOX = 84, SHADE_N = 18;                          // 雲影：在主角附近 84×84 的範圍飄，最多 18 片
   let rainFx = null, snowFx = null, cloudMat = null, flash = 0, flashWait = 4;
+  const shades = [];
   /** 天色有多暗（0 晴朗～1 很陰）：雲量、雨、霧、雷雨加起來 */
   function gloom() { return Math.min(1, Math.max(0, (wx.cloud - 0.35) / 0.65) * 0.6 + wx.rain * 0.35 + wx.fog * 0.6 + wx.storm * 0.25); }
   /** 閃電亮度：一次閃兩下 */
@@ -976,6 +978,18 @@
     const snow = new T.Points(sg, new T.PointsMaterial({ color: '#ffffff', size: 0.22, map: new T.CanvasTexture(dot), transparent: true, opacity: 0.95, depthWrite: false }));
     snow.frustumCulled = false; snow.visible = false;
     scene.add(rain, snow);
+    // 雲影：平常的視角看不到天上的雲，所以另外放一批「看不見、只投影子」的雲，讓地上有雲影飄過。
+    // 材質不畫顏色、不寫深度，所以主畫面看不到它們；畫陰影時 three.js 用的是另一種深度材質，照樣會投下影子。
+    // （不能用圖層藏起來：three.js 畫陰影時是用主畫面相機的圖層來判斷要不要畫）
+    const shadeMat = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    for (let i = 0; i < SHADE_N; i++) {
+      const m = new T.Mesh(GEO.ball, shadeMat);
+      m.scale.set(6 + Math.random() * 5, 0.5, 4 + Math.random() * 4);
+      m.rotation.y = Math.random() * Math.PI;
+      m.position.set((Math.random() - 0.5) * SHADE_BOX, 17 + Math.random() * 4, (Math.random() - 0.5) * SHADE_BOX);
+      m.castShadow = true; m.visible = false; m.renderOrder = -1;
+      scene.add(m); shades.push(m);
+    }
     rainFx = { obj: rain, seeds: box(RN, 3), n: RN };
     snowFx = { obj: snow, seeds: box(SN, 4), n: SN };
   }
@@ -986,6 +1000,17 @@
     if (wx.storm > 0.5) { flashWait -= dt; if (flashWait <= 0) { flash = 0.3; flashWait = 5 + Math.random() * 10; } }
     if (flash > 0) { flash = Math.max(0, flash - dt); moving = true; }
     if (moving) applyNight();
+    // 雲影：雲量越多片數越多，跟著風往東飄；飄出主角附近的範圍就從另一邊回來
+    const ns = Math.round(SHADE_N * Math.min(1, Math.max(0, (wx.cloud - 0.15) / 0.75)));
+    const drift = (1.2 + wx.wind * 5) * dt;
+    shades.forEach((m, i) => {
+      m.visible = i < ns;
+      if (!m.visible) return;
+      m.position.x += drift; m.position.z += drift * 0.25;
+      const h = SHADE_BOX / 2;
+      if (m.position.x > cam.tx + h) m.position.x -= SHADE_BOX; else if (m.position.x < cam.tx - h) m.position.x += SHADE_BOX;
+      if (m.position.z > cam.tz + h) m.position.z -= SHADE_BOX; else if (m.position.z < cam.tz - h) m.position.z += SHADE_BOX;
+    });
     // 雨和雪只下在鏡頭看得到的地方：主角和鏡頭之間、40×40、高 20 的範圍，跟著鏡頭走（範圍太大的話，畫面裡只看得到幾滴）
     const cx = cam.tx + (camera.position.x - cam.tx) * 0.45, cz = cam.tz + (camera.position.z - cam.tz) * 0.45;
     const rn = Math.round(rainFx.n * Math.min(1, wx.rain));
@@ -1129,13 +1154,18 @@
     // 海浪（只動鏡頭附近的海面頂點）
     const pos = water.geometry.attributes.position;
     const wox = water.position.x, woz = water.position.z;
+    const amp = 0.12 * Math.min(2, 0.8 + wx.wind * 0.9 + wx.storm * 0.6 + wx.rain * 0.2), wsp = 1 + wx.wind * 0.6;   // 風大、雷雨時浪比較大
     for (let i = 0; i < pos.count; i++) {
       const x = waterBase[i * 2] + wox, z = waterBase[i * 2 + 1] + woz;
-      pos.setY(i, Math.sin(x * 0.18 + clock * 0.9) * 0.12 + Math.cos(z * 0.2 + clock * 0.7) * 0.12);
+      pos.setY(i, Math.sin(x * 0.18 + clock * 0.9 * wsp) * amp + Math.cos(z * 0.2 + clock * 0.7 * wsp) * amp);
     }
     pos.needsUpdate = true;
     water.position.x = Math.round(cam.tx / 10) * 10; water.position.z = Math.round(cam.tz / 10) * 10;
-    clouds.forEach((c) => { c.position.x += c.userData.v * dt * (1 + wx.wind * 2); if (c.position.x > 260) c.position.x = -260; });   // 風大雲飄得快
+    clouds.forEach((c) => {   // 風大雲飄得快；雲跟著主角（飄出 ±260 的範圍就從另一邊回來）
+      c.position.x += c.userData.v * dt * (1 + wx.wind * 2);
+      if (c.position.x > cam.tx + 260) c.position.x -= 520; else if (c.position.x < cam.tx - 260) c.position.x += 520;
+      if (c.position.z > cam.tz + 200) c.position.z -= 400; else if (c.position.z < cam.tz - 200) c.position.z += 400;
+    });
     spinners.forEach((s) => { s.o.rotation.y += s.v * dt; });
     for (let i = anims.length - 1; i >= 0; i--) {
       const a = anims[i];
@@ -1297,7 +1327,8 @@
     /** 設定天氣（js/weather.js 呼叫）：cloud 雲量、rain 雨、snow 雪、fog 霧、storm 雷雨、wind 風，都是 0～1；now 為 true 時立刻變，不慢慢過渡 */
     setWeather(w, now) { WX_KEYS.forEach((k) => { if (w && typeof w[k] === 'number') { wxGoal[k] = Math.max(0, Math.min(1, w[k])); if (now) wx[k] = wxGoal[k]; } }); if (now && scene) applyNight(); },
     get weather() { return Object.assign({}, wx); },
-    _tick(dt, n) { for (let i = 0; i < (n || 1); i++) update(dt || 0.033); },   // 測試用：瀏覽器分頁在背景時畫面不會動，手動往前推幾格
+    _tick(dt, n) { for (let i = 0; i < (n || 1); i++) update(dt || 0.033); },
+    get _fx() { return { shades, sun, camera, cam }; },   // 測試用：檢查雲影的位置   // 測試用：瀏覽器分頁在背景時畫面不會動，手動往前推幾格
     setLabels(b) { showLabels = b; },
     playerPos() { return { x: P.x, z: P.z, island: P.island }; },
     stop() { P.target = null; P.path = []; P.onArrive = null; keys.clear(); },
