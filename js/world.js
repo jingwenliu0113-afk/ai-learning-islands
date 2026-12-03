@@ -183,7 +183,7 @@
     regs.forEach((reg, i) => {
       const ang = -Math.PI / 2 + (i * 2 * Math.PI) / regs.length;
       const n = reg.lessons.length;
-      const isl = { id: reg.id, kind: 'region', region: reg, name: reg.name, color: reg.color, cx: RING * Math.cos(ang), cz: RING * Math.sin(ang), R: Math.max(15, Math.min(32, 13 + n * 1.1)), seed: i + 3 };
+      const isl = { id: reg.id, kind: 'region', region: reg, name: reg.name, color: reg.color, cx: RING * Math.cos(ang), cz: RING * Math.sin(ang), R: Math.max(15, Math.min(35, 13 + n * 1.1)), seed: i + 3 };
       isl.dockAng = Math.atan2(-isl.cz, -isl.cx);
       islands.push(isl);
     });

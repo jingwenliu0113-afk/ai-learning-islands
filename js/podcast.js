@@ -25,7 +25,7 @@
 
   let audio = null, cur = null, queue = null, sleepAt = 0, sleepEnd = false;
   let lastInput = Date.now(), idle = false, lastSave = 0, secIdx = -1, subOpen = false, endedCard = null;
-  let openIsl = null;                 // 節目表裡展開的島（九座島 88 集全展開太長；重畫節目表時保留使用者的開合）
+  let openIsl = null;                 // 節目表裡展開的島（九座島 93 集全展開太長；重畫節目表時保留使用者的開合）
 
   /* ---------- 存檔 ---------- */
   function ps() {
@@ -297,7 +297,7 @@
     const node = el('div', { class: 'pod' }, [
       el('div', { class: 'eyebrow', text: '🎧 Podcast' }),
       el('h2', { text: '節目表' }),
-      el('p', { class: 'hint', text: '小星和面試官的雙人對談，一堂課一集，每集約 14 分鐘，最後有三題面試題（每題會停 5 秒讓你先講）；每座島另有一集面試特輯。不用玩也能聽：選一集就開始播，放著會自動接下一集。聽的進度存在存檔裡，匯出存檔會一起帶走。' }),
+      el('p', { class: 'hint', text: '小星和面試官的雙人對談，一堂課一集，每集約 15 分鐘，最後有三題面試題（每題會停 5 秒讓你先講）；每座島另有一集面試特輯。不用玩也能聽：選一集就開始播，放著會自動接下一集。聽的進度存在存檔裡，匯出存檔會一起帶走。' }),
       el('div', { class: 'pod-opts' }, [
         el('button', { class: 'btn' + (p.auto ? ' primary' : ''), type: 'button', text: p.auto ? '✓ 自動接下一集' : '自動接下一集：關', onclick: () => { p.auto = !p.auto; store.save(); openShows(true); } }),
         el('button', { class: 'btn', type: 'button', text: '🌿 今日複習電台（' + due.length + ' 集）', onclick: () => {
